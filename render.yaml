@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: signaldraft-ai
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: TAVILY_API_KEY
+        sync: false
+      - key: DEMO_ACCESS_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
