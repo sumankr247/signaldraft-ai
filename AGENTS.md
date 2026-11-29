@@ -12,6 +12,6 @@
 
 - [x] Project setup and database connection
 - [x] Research, extraction, scoring, drafting and workflow API
-- [ ] Dashboard, new run and review pages
+- [x] Dashboard, new run and review pages
 - [ ] Edge cases and automated tests
 - [ ] Render configuration and handoff
