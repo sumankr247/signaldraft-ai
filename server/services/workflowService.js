@@ -9,30 +9,68 @@ import { ServiceError } from './providers.js'
 const leaseMs = 90000
 export async function interruptRuns(filter) {
   const now = new Date()
-  return ResearchRun.updateMany({ ...filter, status: { $in: activeStatuses } }, [{
-    $set: {
-      status: 'interrupted', reason: 'The server stopped before this run finished. Start a new run to research again.',
-      finishedAt: now, updatedAt: now, durationMs: { $subtract: [now, '$createdAt'] },
-      errors: { $concatArrays: ['$errors', [{ stage: 'workflow', code: 'interrupted', message: 'Worker stopped.', at: now }]] },
-      stages: { $map: { input: '$stages', as: 's', in: { $switch: { branches: [
-        { case: { $eq: ['$$s.status', 'running'] }, then: { $mergeObjects: ['$$s', { status: 'failed', finishedAt: now }] } },
-        { case: { $eq: ['$$s.status', 'pending'] }, then: { $mergeObjects: ['$$s', { status: 'skipped' }] } }
-      ], default: '$$s' } } } }
-    }
-  }])
+  return ResearchRun.updateMany({ ...filter, status: { $in: activeStatuses } }, [
+    {
+      $set: {
+        status: 'interrupted',
+        reason: 'The server stopped before this run finished. Start a new run to research again.',
+        finishedAt: now,
+        updatedAt: now,
+        durationMs: { $subtract: [now, '$createdAt'] },
+        errors: {
+          $concatArrays: [
+            '$errors',
+            [{ stage: 'workflow', code: 'interrupted', message: 'Worker stopped.', at: now }],
+          ],
+        },
+        stages: {
+          $map: {
+            input: '$stages',
+            as: 's',
+            in: {
+              $switch: {
+                branches: [
+                  {
+                    case: { $eq: ['$$s.status', 'running'] },
+                    then: { $mergeObjects: ['$$s', { status: 'failed', finishedAt: now }] },
+                  },
+                  {
+                    case: { $eq: ['$$s.status', 'pending'] },
+                    then: { $mergeObjects: ['$$s', { status: 'skipped' }] },
+                  },
+                ],
+                default: '$$s',
+              },
+            },
+          },
+        },
+      },
+    },
+  ])
 }
 export function createWorkflow(config, { fetcher = fetch } = {}) {
-  const owner = randomUUID(), pending = [], working = new Set()
-  let reserved = 0, closing = false
+  const owner = randomUUID(),
+    pending = [],
+    working = new Set()
+  let reserved = 0,
+    closing = false
   async function execute(run) {
     const { prospect, _id } = run
-    const stages = run.stages.map(s => s.toObject())
-    const calls = [], ctx = { config, calls, fetcher }
+    const stages = run.stages.map((s) => s.toObject())
+    const calls = [],
+      ctx = { config, calls, fetcher }
     let index = 0
-    const persist = async fields => {
-      const result = await ResearchRun.updateOne({ _id, owner, status: { $in: activeStatuses } }, { $set: {
-        stages, 'metadata.providerCalls': calls, ...fields
-      } })
+    const persist = async (fields) => {
+      const result = await ResearchRun.updateOne(
+        { _id, owner, status: { $in: activeStatuses } },
+        {
+          $set: {
+            stages,
+            'metadata.providerCalls': calls,
+            ...fields,
+          },
+        },
+      )
       if (!result.matchedCount) throw new Error('Lost run ownership')
     }
     const finish = async (status, reason, fields = {}) => {
@@ -42,71 +80,147 @@ export function createWorkflow(config, { fetcher = fetch } = {}) {
     }
     async function stage(work, project) {
       const current = stages[index]
-      current.startedAt = new Date(); current.status = 'running'
+      current.startedAt = new Date()
+      current.status = 'running'
       await persist({ status: 'running' })
       const value = await work()
-      current.status = 'completed'; current.finishedAt = new Date()
+      current.status = 'completed'
+      current.finishedAt = new Date()
       await persist(project(value))
       index++
       return value
     }
     try {
-      const queries = await stage(() => makeQueries(prospect), queries => ({ queries }))
-      const sources = await stage(() => research(queries, ctx), sources => ({ sources }))
+      const queries = await stage(
+        () => makeQueries(prospect),
+        (queries) => ({ queries }),
+      )
+      const sources = await stage(
+        () => research(queries, ctx),
+        (sources) => ({ sources }),
+      )
       if (!sources.length) return await finish('stopped', 'Search returned no usable public passages.')
-      const extracted = await stage(() => extractSignals(prospect, sources, ctx), value => ({
-        'metadata.extractedCount': value.signals.length
-      }))
-      const verified = await stage(() => verify(prospect, sources, extracted), value => value)
-      const ranked = await stage(() => rankSignals(verified.signals, sources, prospect, verified.identity),
-        signals => ({ signals, selectedSignal: signals.find(s => s.eligible) ?? null }))
-      if (verified.identity.status !== 'confirmed') return await finish('stopped', verified.identity.explanation)
-      const selected = ranked.find(s => s.eligible)
+      const extracted = await stage(
+        () => extractSignals(prospect, sources, ctx),
+        (value) => ({
+          extraction: value,
+          'metadata.extractedCount': value.signals.length,
+        }),
+      )
+      const verified = await stage(
+        () => verify(prospect, sources, extracted),
+        (value) => value,
+      )
+      const ranked = await stage(
+        () => rankSignals(verified.signals, sources, prospect, verified.identity),
+        (signals) => ({ signals, selectedSignal: signals.find((s) => s.eligible) ?? null }),
+      )
+      if (verified.identity.status !== 'confirmed')
+        return await finish('stopped', verified.identity.explanation)
+      const selected = ranked.find((s) => s.eligible)
       if (!selected) {
-        const reason = ranked.length ? [...new Set(ranked.flatMap(s => s.reasons))].join(' ') : 'No business development had supporting evidence.'
+        const reason = ranked.length
+          ? [...new Set(ranked.flatMap((s) => s.reasons))].join(' ')
+          : 'No business development had supporting evidence.'
         return await finish('stopped', reason)
       }
-      await stage(() => generateDraft(prospect, selected, ctx), value => ({
-        draft: { ...value, sourceIds: [selected.sourceId], revision: 0 }
-      }))
+      await stage(
+        () => generateDraft(prospect, selected, ctx),
+        (value) => ({
+          draft: { ...value, sourceIds: [selected.sourceId], revision: 0 },
+        }),
+      )
       await finish('completed', 'Draft ready for human review.', { reviewStatus: 'pending' })
     } catch (error) {
-      const message = error instanceof ServiceError ? error.message : 'The workflow could not complete. Check server and database availability.'
+      const message =
+        error instanceof ServiceError
+          ? error.message
+          : 'The workflow could not complete. Check server and database availability.'
       const failed = stages[Math.min(index, stages.length - 1)]
-      failed.status = 'failed'; failed.finishedAt = new Date()
-      await finish('failed', message, { errors: [{ stage: failed.name, code: error instanceof ServiceError ? error.code : 'workflow_failure', message, at: new Date() }] })
+      failed.status = 'failed'
+      failed.finishedAt = new Date()
+      await finish('failed', message, {
+        errors: [
+          {
+            stage: failed.name,
+            code: error instanceof ServiceError ? error.code : 'workflow_failure',
+            message,
+            at: new Date(),
+          },
+        ],
+      })
     }
   }
   function drain() {
     while (!closing && pending.length && working.size < 2) {
-      const run = pending.shift(), id = String(run._id)
+      const run = pending.shift(),
+        id = String(run._id)
       working.add(id)
-      execute(run).catch(() => console.error('Run persistence failed', id)).finally(() => { working.delete(id); drain() })
+      execute(run)
+        .catch(() => console.error('Run persistence failed', id))
+        .finally(() => {
+          working.delete(id)
+          drain()
+        })
     }
   }
   const timer = setInterval(async () => {
     try {
-      const ids = [...working, ...pending.map(r => r._id)]
-      if (ids.length) await ResearchRun.updateMany({ _id: { $in: ids }, owner, status: { $in: activeStatuses } },
-        { $set: { leaseUntil: new Date(Date.now() + leaseMs) } })
+      const ids = [...working, ...pending.map((r) => r._id)]
+      if (ids.length)
+        await ResearchRun.updateMany(
+          { _id: { $in: ids }, owner, status: { $in: activeStatuses } },
+          { $set: { leaseUntil: new Date(Date.now() + leaseMs) } },
+        )
       await interruptRuns({ leaseUntil: { $lte: new Date() } })
-    } catch { console.error('Run lease maintenance could not reach MongoDB.') }
+    } catch {
+      console.error('Run lease maintenance could not reach MongoDB.')
+    }
   }, 20000)
   timer.unref()
+  async function previousRequest(requestKey, prospect) {
+    const existing = await ResearchRun.findOne({ requestKey }, 'prospect status').lean()
+    if (!existing) return null
+    if (Object.entries(prospect).some(([field, value]) => existing.prospect[field] !== value)) {
+      throw new ServiceError(
+        'key_conflict',
+        'This request key already belongs to another prospect brief.',
+      )
+    }
+    return { id: existing._id, status: existing.status }
+  }
   return {
-    async enqueue(prospect) {
-      if (closing || reserved + working.size + pending.length >= 8) throw new ServiceError('busy', 'The research queue is full or closing. Try again shortly.')
+    async enqueue(prospect, requestKey) {
+      if (requestKey) {
+        const existing = await previousRequest(requestKey, prospect)
+        if (existing) return existing
+      }
+      if (closing || reserved + working.size + pending.length >= 8)
+        throw new ServiceError('busy', 'The research queue is full or closing. Try again shortly.')
       reserved++
       try {
-        const run = await ResearchRun.create({ prospect, owner, leaseUntil: new Date(Date.now() + leaseMs),
-          stages: stageNames.map(name => ({ name, status: 'pending' })),
-          metadata: { model: config.OPENAI_MODEL, policyVersion: '1.0' }
+        const run = await ResearchRun.create({
+          prospect,
+          requestKey,
+          owner,
+          leaseUntil: new Date(Date.now() + leaseMs),
+          stages: stageNames.map((name) => ({ name, status: 'pending' })),
+          metadata: { model: config.OPENAI_MODEL, policyVersion: '1.0' },
         })
-        pending.push(run); setImmediate(drain)
-        return run._id
-      } finally { reserved-- }
+        pending.push(run)
+        setImmediate(drain)
+        return { id: run._id, status: run.status }
+      } catch (error) {
+        if (requestKey && error.code === 11000) return previousRequest(requestKey, prospect)
+        throw error
+      } finally {
+        reserved--
+      }
     },
-    async close() { closing = true; clearInterval(timer); await interruptRuns({ owner }) }
+    async close() {
+      closing = true
+      clearInterval(timer)
+      await interruptRuns({ owner })
+    },
   }
 }
-
