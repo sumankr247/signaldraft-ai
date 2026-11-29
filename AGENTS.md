@@ -11,7 +11,7 @@
 ## Implementation checklist
 
 - [x] Project setup and database connection
-- [ ] Research, extraction, scoring, drafting and workflow API
+- [x] Research, extraction, scoring, drafting and workflow API
 - [ ] Dashboard, new run and review pages
 - [ ] Edge cases and automated tests
 - [ ] Render configuration and handoff
