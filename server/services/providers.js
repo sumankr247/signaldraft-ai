@@ -23,7 +23,8 @@ export async function requestJson({ provider, url, key, payload, stage, calls, f
       let response
       try {
         response = await fetcher(url, {
-          method: 'POST', redirect: 'error',
+          method: 'POST',
+          redirect: 'error',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(provider === 'Tavily' ? 18000 : 60000),
@@ -34,7 +35,11 @@ export async function requestJson({ provider, url, key, payload, stage, calls, f
           const data = await response.json()
           if (provider !== 'Tavily') {
             audit.model = typeof data.model === 'string' ? data.model : undefined
-            for (const [key, field] of Object.entries({ prompt_tokens:'inputTokens', completion_tokens:'outputTokens', total_tokens:'totalTokens' })) {
+            for (const [key, field] of Object.entries({
+              prompt_tokens: 'inputTokens',
+              completion_tokens: 'outputTokens',
+              total_tokens: 'totalTokens',
+            })) {
               if (Number.isSafeInteger(data.usage?.[key])) audit[field] = data.usage[key]
             }
           }
@@ -44,12 +49,32 @@ export async function requestJson({ provider, url, key, payload, stage, calls, f
       } catch (error) {
         if (error instanceof SyntaxError)
           throw new ServiceError('invalid_response', provider + ' returned invalid JSON.')
+        response = undefined
         if (attempt === 2)
           throw new ServiceError('network_failure', provider + ' timed out or could not be reached.')
       }
+      if (response && !response.ok) {
+        const code = (await response.json().catch(() => null))?.error?.code
+        const knownCodes = [
+          'model_not_found',
+          'model_decommissioned',
+          'json_validate_failed',
+          'context_length_exceeded',
+          'rate_limit_exceeded',
+          'invalid_api_key',
+          'insufficient_quota',
+        ]
+        if (knownCodes.includes(code)) audit.providerCode = code
+      }
       const retryAfter = retryDelay(response?.headers.get('retry-after'), attempt)
       if (response?.status === 429 && (retryAfter > 20000 || attempt === 2)) {
-        throw new ServiceError('rate_limited', provider + ' returned HTTP 429. Retry after ' + Math.ceil(retryAfter / 1000) + ' seconds or after your quota resets.')
+        throw new ServiceError(
+          'rate_limited',
+          provider +
+            ' returned HTTP 429. Retry after ' +
+            Math.ceil(retryAfter / 1000) +
+            ' seconds or after your quota resets.',
+        )
       }
       if (
         response &&
@@ -57,10 +82,21 @@ export async function requestJson({ provider, url, key, payload, stage, calls, f
       ) {
         throw new ServiceError(
           'provider_failure',
-          provider + ' returned HTTP ' + response.status + '. Check provider access and quota.',
+          provider +
+            ' returned HTTP ' +
+            response.status +
+            (audit.providerCode ? ' (' + audit.providerCode + ')' : '') +
+            '. ' +
+            (response.status === 400
+              ? 'The provider rejected the request or its structured output.'
+              : 'Check provider access, model availability and quota.'),
         )
       }
-      if (retryAfter > 20000) throw new ServiceError('provider_backoff', provider + ' requested a longer retry window. Start a new run later.')
+      if (retryAfter > 20000)
+        throw new ServiceError(
+          'provider_backoff',
+          provider + ' requested a longer retry window. Start a new run later.',
+        )
       await delay(retryAfter)
     }
   } finally {
@@ -93,7 +129,11 @@ export async function structured({
     fetcher,
     payload: {
       model: config.LLM_MODEL,
-      ...(groq ? (config.LLM_MODEL.startsWith('openai/gpt-oss-') ? { reasoning_effort: 'low' } : {}) : { store: false }),
+      ...(groq
+        ? config.LLM_MODEL.startsWith('openai/gpt-oss-')
+          ? { reasoning_effort: 'low' }
+          : {}
+        : { store: false }),
       max_completion_tokens: stage === 'extract' ? 2300 : 550,
       messages: [
         {
@@ -107,6 +147,8 @@ export async function structured({
       response_format: { type: 'json_schema', json_schema: { name, strict: true, schema: jsonSchema } },
     },
   })
+  if (groq && result?.model && result.model !== config.LLM_MODEL)
+    throw new ServiceError('model_mismatch', 'Groq returned a different model than the one requested.')
   const choice = result?.choices?.[0]
   if (choice?.message?.refusal || choice?.finish_reason !== 'stop')
     throw new ServiceError(

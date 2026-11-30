@@ -13,7 +13,9 @@ const config = {
   DEMO_ACCESS_KEY: 'test-only-workspace-key',
   TAVILY_API_KEY: 'fixture',
   OPENAI_API_KEY: 'fixture',
-  LLM_PROVIDER: 'openai', LLM_BASE_URL: 'https://api.openai.com/v1', LLM_MODEL: 'fixture-model',
+  LLM_PROVIDER: 'openai',
+  LLM_BASE_URL: 'https://api.openai.com/v1',
+  LLM_MODEL: 'fixture-model',
 }
 const suite = test.describe
 suite(

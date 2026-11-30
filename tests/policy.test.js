@@ -149,7 +149,12 @@ test('model refusals and truncated structured responses stop execution', async (
         check: z.any(),
         instruction: 'test',
         data: {},
-        config: { OPENAI_API_KEY: 'test', LLM_MODEL: 'test', LLM_PROVIDER:'openai', LLM_BASE_URL:'https://api.openai.com/v1' },
+        config: {
+          OPENAI_API_KEY: 'test',
+          LLM_MODEL: 'test',
+          LLM_PROVIDER: 'openai',
+          LLM_BASE_URL: 'https://api.openai.com/v1',
+        },
         calls: [],
         stage: 'test',
         fetcher: async () => Response.json({ choices: [choice] }),

@@ -56,9 +56,27 @@ export function fixtureFetch(mode, requests) {
           status: mode === 'ambiguous' ? 'ambiguous' : 'confirmed',
           evidence: { sourceId, quote: identityQuote },
         },
-        signals: [{ sourceId, passage: mode === 'badQuote' ? 99 : 1, context:'company_activity', opportunity: signal.opportunity, productRelevance:90,roleRelevance:95,publicationDate:published }],
+        signals: [
+          {
+            sourceId,
+            passage: mode === 'badQuote' ? 99 : 1,
+            context: 'company_activity',
+            opportunity: signal.opportunity,
+            productRelevance: 90,
+            roleRelevance: 95,
+            publicationDate: published,
+          },
+        ],
       }
-    } else generated = mode === 'malformed' ? { subject: '', body: 'invalid' } : { topic:'Invoice reconciliation software', opening:'stood out to me', question:'relevant' }
+    } else
+      generated =
+        mode === 'malformed'
+          ? { subject: '', body: 'invalid' }
+          : {
+              topic: 'Invoice reconciliation software',
+              opening: 'stood out to me',
+              question: 'relevant',
+            }
     return Response.json({
       choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(generated) } }],
     })

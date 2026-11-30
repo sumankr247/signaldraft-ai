@@ -97,9 +97,17 @@ export function createWorkflow(config, { fetcher = fetch } = {}) {
       )
       const { sources } = await stage(
         () => research(queries, prospect, ctx),
-        ({sources, retrievedCount, uniqueCount}) => ({ sources, 'metadata.retrievedCount': retrievedCount, 'metadata.uniqueCount': uniqueCount }),
+        ({ sources, retrievedCount, uniqueCount }) => ({
+          sources,
+          'metadata.retrievedCount': retrievedCount,
+          'metadata.uniqueCount': uniqueCount,
+        }),
       )
-      if (!sources.length) return await finish('stopped', 'Search returned no usable public passages. Check the company domain and use the prospect’s full published name and title.')
+      if (!sources.length)
+        return await finish(
+          'stopped',
+          'Search returned no usable public passages. Check the company domain and use the prospect’s full published name and title.',
+        )
       const extracted = await stage(
         () => extractSignals(prospect, sources, ctx),
         (value) => ({
@@ -116,13 +124,21 @@ export function createWorkflow(config, { fetcher = fetch } = {}) {
         (signals) => ({ signals, selectedSignal: signals.find((s) => s.eligible) ?? null }),
       )
       if (verified.identity.status !== 'confirmed')
-        return await finish('stopped', verified.identity.explanation + ' Verify the full name, current title and official employer domain before retrying.')
+        return await finish(
+          'stopped',
+          verified.identity.explanation +
+            ' Verify the full name, current title and official employer domain before retrying.',
+        )
       const selected = ranked.find((s) => s.eligible)
       if (!selected) {
         const reason = ranked.length
           ? [...new Set(ranked.flatMap((s) => s.reasons))].join(' ')
           : 'No business development had supporting evidence.'
-        return await finish('stopped', reason + ' Check the current role and describe the specific business problem your product addresses.')
+        return await finish(
+          'stopped',
+          reason +
+            ' Check the current role and describe the specific business problem your product addresses.',
+        )
       }
       await stage(
         () => generateDraft(prospect, selected, ctx),

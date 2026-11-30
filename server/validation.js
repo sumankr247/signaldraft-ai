@@ -51,3 +51,20 @@ export function isCompanySite(url, website) {
     companyHost = hostOf(website)
   return host === companyHost || host.endsWith('.' + companyHost)
 }
+
+export function hasRole(text, title) {
+  const expand = (value) =>
+    value
+      .toLowerCase()
+      .replace(/co[- ]founder/g, 'cofounder')
+      .replace(/\bcfo\b/g, 'chief financial officer')
+      .replace(/\bceo\b/g, 'chief executive officer')
+      .replace(/\bcto\b/g, 'chief technology officer')
+      .replace(/\bcoo\b/g, 'chief operating officer')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim()
+      .split(/\s+/)
+  const required = expand(title).filter((word) => !['and', 'of', 'the', 'at'].includes(word))
+  const actual = new Set(expand(text))
+  return required.length > 0 && required.every((word) => actual.has(word))
+}
