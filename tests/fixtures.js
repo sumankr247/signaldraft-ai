@@ -74,7 +74,7 @@ export function fixtureFetch(mode, requests) {
           ? { subject: '', body: 'invalid' }
           : {
               topic: 'Invoice reconciliation software',
-              opening: 'stood out to me',
+              evidenceTopic: 'a new procurement office',
               question: 'relevant',
             }
     return Response.json({

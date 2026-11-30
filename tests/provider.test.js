@@ -162,13 +162,13 @@ test('writing cannot insert model-authored prospect facts or unprovided seller c
     config: cfg,
     calls: [],
     fetcher: async () =>
-      response({ topic: 'guaranteed savings', opening: 'stood out to me', question: 'relevant' }),
+      response({ topic: 'guaranteed savings', evidenceTopic: 'a new procurement office', question: 'relevant' }),
   }
   await assert.rejects(generateDraft(prospect, signal, ctx), /not a usable excerpt/)
   ctx.fetcher = async () =>
     response({
       topic: 'Invoice reconciliation software',
-      opening: 'stood out to me',
+      evidenceTopic: 'a new procurement office',
       question: 'relevant',
       claim: 'The buyer has a backlog.',
     })
@@ -195,4 +195,16 @@ test('a model mismatch fails without substitution', async () => {
     }),
     /different model/,
   )
+})
+
+test('outreach rejects invented evidence and preserves the supplied offer', async () => {
+  const choice = {topic:'Invoice reconciliation software',evidenceTopic:'an overseas merger',question:'compare'}
+  const ctx = {config:cfg,calls:[],fetcher:async()=>response(choice)}
+  await assert.rejects(generateDraft(prospect,signal,ctx), /verified passage/)
+  choice.evidenceTopic='a new procurement office'
+  const draft=await generateDraft(prospect,{...signal,publicationDate:"2026-10-01"},ctx)
+  assert.match(draft.body, /piece from October 2026/)
+  assert.ok(draft.body.includes(choice.evidenceTopic))
+  assert.ok(draft.body.includes('invoice reconciliation software for finance teams'))
+  assert.ok(draft.body.endsWith('?'))
 })

@@ -6,7 +6,7 @@ import { structured, ServiceError } from './providers.js'
 // generated copy. Human edits remain a separate, revision-checked operation.
 const writing = z.strictObject({
   topic: z.string(),
-  opening: z.enum(['caught my attention', 'stood out to me']),
+  evidenceTopic: z.string(),
   question: z.enum(['compare', 'relevant', 'explore']),
 })
 export async function generateDraft(prospect, signal, ctx) {
@@ -15,10 +15,10 @@ export async function generateDraft(prospect, signal, ctx) {
     stage: 'draft',
     name: 'outreach_email',
     schema: writing,
-    check: writing.extend({ topic: z.string().trim().min(2).max(85) }),
+    check: writing.extend({ evidenceTopic: z.string().trim().min(2).max(95), topic: z.string().trim().min(2).max(85) }),
     instruction:
-      'Compose a concise outreach email by choosing its subject topic, opening and closing question. For topic, copy a short self-contained noun phrase of 2–9 words exactly from the product description, in its original order. Choose the phrase most relevant to this specific evidence and role. Exclude performance claims, punctuation and superlatives. The server inserts the verified quotation and your chosen product phrase into the email.',
-    data: { prospect, verifiedQuote: signal.quote, possibleOpportunity: signal.opportunity },
+      'Write to this person about one concrete activity in the verified passage. Pick evidenceTopic as a short, self-contained noun phrase copied exactly from that passage: prefer the distinctive initiative, audience or work being discussed. Use a contiguous substring with identical casing, punctuation and hyphens. Preserve qualifiers. Avoid names alone, pronouns, relative dates and whole sentences. Pick topic as an exact noun phrase from the seller brief. Choose a closing question that invites a useful conversation about the connection. The renderer supplies the offer and date. Never claim an internal need, outcome or budget.',
+    data: { prospect, verifiedQuote: signal.quote },
   })
   const product = prospect.product.normalize('NFC')
   const topic = choice.topic.normalize('NFC')
@@ -35,25 +35,24 @@ export async function generateDraft(prospect, signal, ctx) {
         new Date(signal.publicationDate),
       )
     : ''
-  const passage = month ? 'A ' + month + ' passage about ' : 'A passage about '
-  const ask = {
-    compare: 'Would it be useful to compare approaches to ' + phrase + '?',
-    relevant: 'Would ' + phrase + ' be relevant to your team?',
-    explore: 'Would it be worth exploring ' + phrase + ' together?',
+  const focus = choice.evidenceTopic
+  if (!signal.quote.includes(focus) || /[\r\n.!?]/.test(focus) || focus.split(/\s+/).length > 14) {
+    throw new ServiceError('ungrounded_draft', 'The research reference was not a usable excerpt of the verified passage.')
+  }
+  const offer = product.replace(/[.!?]+$/, '')
+  const seller = /^(we|our|I)\b/i.test(offer)
+    ? offer
+    : 'Our focus is ' + offer.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase())
+  const closing = {
+    compare: 'Would you be open to comparing approaches?',
+    relevant: 'Is that something you’d find useful for your team?',
+    explore: 'Would a short conversation about how that might fit be useful?',
   }[choice.question]
+  const reading = month ? 'about ' + prospect.company + ' in a piece from ' + month : 'about ' + prospect.company
   return draftText.parse({
     subject: phrase[0].toUpperCase() + phrase.slice(1),
-    body:
-      'Hi ' +
-      prospect.name.split(/\s+/)[0] +
-      ',\n\n' +
-      passage +
-      prospect.company +
-      ' ' +
-      choice.opening +
-      ':\n\n> ' +
-      signal.quote +
-      '\n\n' +
-      ask,
+    body: 'Hi ' + prospect.name.split(/\s+/)[0] + ',\n\nI was reading ' + reading +
+      '. The mention of ' + focus + ' caught my eye.\n\n' +
+      seller + '. I thought there might be some overlap with your work.\n\n' + closing
   })
 }

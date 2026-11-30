@@ -27,6 +27,7 @@ const stages = {
   rank: 'Rank eligible signals',
   draft: 'Write outreach draft',
 }
+const scoreWeights = { product: 35, role: 25, credibility: 25, recency: 15 }
 const dateLabel = (value) => (value ? value.slice(0, 10) : 'Publication date unknown')
 function Draft({ run, replace }) {
   const [subject, setSubject] = useState(run.draft.subject),
@@ -183,9 +184,9 @@ function Evidence({ run }) {
               {Object.entries(signal.components).map(([k, v]) => (
                 <div className="weight" key={k}>
                   <span>
-                    {k} · {{ product: 35, role: 25, credibility: 25, recency: 15 }[k]}%
+                    {k} · {scoreWeights[k]}%
                   </span>
-                  <b>{v}/100</b>
+                  <b>{Number((v * scoreWeights[k] / 100).toFixed(2))} pts</b>
                 </div>
               ))}
             </details>
@@ -207,13 +208,12 @@ function Evidence({ run }) {
           {run.signals.map((s, i) => (
             <details key={i}>
               <summary>
-                <span>{s.fact}</span>
+                <span><small>{s.eligible ? 'Passed the evidence, identity and score checks.' : 'Reasons for exclusion'}</small>{s.fact || 'Unusable evidence passage'}</span>
                 <ChevronDown size={16} />
               </summary>
               <p>
-                {s.eligible ? 'Eligible' : 'Excluded'} · {s.score ?? '—'}/100 · {s.sourceId}
+                {s.eligible ? 'Passed the evidence, identity and score checks.' : 'Reasons for exclusion'}
               </p>
-              <blockquote>{s.quote}</blockquote>
               {s.reasons?.map((r) => (
                 <small key={r}>{r}</small>
               ))}
@@ -228,7 +228,7 @@ function Evidence({ run }) {
           <span className="count">{run.sources.length}</span>
         </div>
         {run.sources.length === 0 ? (
-          <p>Retrieved sources will appear here.</p>
+          <p>{active(run.status) ? 'Retrieved sources will appear here.' : 'No sources were retained for this run.'}</p>
         ) : (
           run.sources.map((s) => (
             <details key={s.id}>
