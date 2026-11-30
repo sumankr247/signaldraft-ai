@@ -8,18 +8,21 @@ Use Node.js 24 and a running MongoDB instance, either local or Atlas. From the r
 
 ```sh
 npm ci
-cp .env.example .env
+test -f .env || cp .env.example .env
 ```
 
-Set the following values in `.env`. Generate a workspace key with `openssl rand -hex 24`. Keep the resulting file private.
+Set the following values in `.env`. Generate a workspace key with `openssl rand -hex 24`. Keep the resulting file private. Quote local dotenv values that contain comment characters.
 
 | Setting | Purpose |
 | --- | --- |
 | `MONGODB_URI` | Database URI with a database name. The example points to local MongoDB on port 27017. |
 | `DEMO_ACCESS_KEY` | Shared workspace key, at least 16 characters. Enter it in the dashboard’s unlock dialog. The browser keeps it for the tab session. |
 | `TAVILY_API_KEY` | Server credential for Tavily Search. |
-| `OPENAI_API_KEY` | Server credential with access to the configured model. |
-| `OPENAI_MODEL` | Defaults to `gpt-4o-mini`. Overrides must support strict Chat Completions structured outputs. |
+| `LLM_PROVIDER` | Defaults to `groq`. Select `openai` explicitly to use the original provider. |
+| `GROQ_API_KEY` | Required in Groq mode. Keep it exclusively on the server. |
+| `LLM_MODEL` | Defaults to `openai/gpt-oss-120b` on Groq or `gpt-4o-mini` on OpenAI. The requested model must support strict JSON Schema. |
+| `LLM_BASE_URL` | Defaults to the selected service’s official URL. Groq uses `https://api.groq.com/openai/v1`, OpenAI uses `https://api.openai.com/v1`. |
+| `OPENAI_API_KEY` | Required only in OpenAI mode. The legacy `OPENAI_MODEL` setting is supported in that mode when `LLM_MODEL` is absent. |
 | `PORT` | Defaults to 3000. Render supplies its own port. |
 
 ```sh
@@ -37,10 +40,10 @@ One Express process serves the API, the compiled React application and a bounded
 
 | Service | Responsibility |
 | --- | --- |
-| `researchService` | Build four deterministic queries spanning person/company identity, first-party leadership, company initiatives and external news. Search Tavily with four results per query. Deduplicate canonical URLs, preserving original links and query references. Derive stable IDs from SHA-256. |
-| `signalService` | Use a strict OpenAI schema and validate the result with Zod. Separate observed facts from inferred opportunities. Check the employer and person, source IDs, verbatim quotes and publication dates. |
+| `researchService` | Build four deterministic queries spanning person/company identity, first-party leadership, company initiatives and external news. Search Tavily with four results per query. Deduplicate canonical URLs, preserving original links and query references. Derive stable IDs from SHA-256. Prioritise identity corroboration and relevant first-party initiatives, collapse localised copies, and pass up to six windows of 1,150 characters to extraction. |
+| `signalService` | Use a strict provider JSON schema and validate the result with Zod. Select numbered literal passages and keep inferred opportunities separate. Check the employer, full name and current role, source IDs, verbatim quotes and publication dates. |
 | `scoringService` | Apply the weighted policy and evidence gates in plain JavaScript. Retain rejected candidates and reasons. |
-| `outreachService` | Give the second structured-output call the prospect brief and one eligible signal. Validate the subject and body. Attach the verified source ID on the server. |
+| `outreachService` | Give the second structured-output call the prospect brief and one eligible signal. Constrain the model’s composition choices, validate the seller topic against the brief and assemble the subject and body using the exact verified passage. Attach the verified source ID on the server. |
 | `workflowService` | Create the persistent run before returning its ID. Save real transitions and outputs, enforce worker ownership and record terminal outcomes. |
 
 The UI polls the selected run every two seconds until it reaches a terminal state. The dashboard fetches aggregate counts and paginated records every six seconds. Locked and loading screens use dashes until counts are available. All outbound email handling is manual.
@@ -56,7 +59,7 @@ Product and role relevance are model estimates from 0 to 100. Source credibility
 | Source credibility · 25% | 100 for the supplied company domain or its subdomains. 85 for the maintained list of SEC, Companies House, Reuters and AP domains. 50 for other public sources. |
 | Recency · 15% | 100 for 0–90 days, 75 for 91–180, 40 for 181–365 and 0 for unknown dates. More than 365 days old or in the future makes a signal ineligible. Ages use UTC calendar days. |
 
-A confirmed identity needs a matching passage naming the person. External identity passages must also name the employer. The model assesses role compatibility and conflicting evidence. A missing or ambiguous identity blocks the entire draft. An external signal’s quote must name the company. Each fact must be a verbatim excerpt of its matching quote, allowing Unicode normalisation and whitespace differences.
+A confirmed identity needs a matching passage naming the person and stating the supplied role, allowing common title abbreviations. Historical-role language and a name in an event guest list are insufficient. External identity passages must also name the employer. The model assesses role compatibility and conflicting evidence. A missing or ambiguous identity blocks the entire draft. An external signal’s quote must name the company. Each fact must be a verbatim excerpt of its matching quote, allowing Unicode normalisation and whitespace differences.
 
 Tavily publication metadata takes precedence. An explicitly labelled ISO publication date in the retrieved text can supply a missing date. Unknown dates remain null. An unsupported model date excludes the candidate. The system never substitutes the search time. A rejected candidate cannot win irrespective of its score. Ties among eligible signals use source ID, then quote text.
 
@@ -64,11 +67,11 @@ Tavily publication metadata takes precedence. An explicitly labelled ISO publica
 
 - Two workflows execute concurrently. At most eight are admitted, including queued and currently admitting requests.
 - The browser supplies a UUID idempotency key. Retrying the same submission reuses its run. MongoDB enforces uniqueness, including concurrent submissions.
-- Tavily requests time out after 18 seconds and OpenAI requests after 45 seconds. Network failures, HTTP 408, 429 and server errors get at most one retry per request. Provider refusal, malformed output and search failure produce explicit failed runs. An empty result or failed research gate produces a stopped run.
+- Tavily requests time out after 18 seconds and model requests after 60 seconds. The transport uses exponential backoff with at most two attempts, honours Retry-After and ends the run when the requested delay exceeds 20 seconds. Network failures, HTTP 408, 429 and server errors get at most one retry per request. Provider refusal, malformed output and search failure produce explicit failed runs. An empty result or failed research gate produces a stopped run.
 - The research policy requires all four queries to complete. This avoids treating a partial search as complete identity research. A fully successful run usually makes four search calls and two model calls.
 - Graceful shutdown interrupts this process’s unfinished work. After abrupt loss, a 90-second lease and 20-second sweep identify abandoned work. A subsequent server must be running for cleanup to occur. Terminal writes require matching ownership. Recovery preserves prior stages and lets the reviewer start a fresh run explicitly.
 - API access uses a server-side shared key, a bounded JSON body and per-IP rate limits of 180 protected requests per minute and 10 create attempts per 10 minutes. The health endpoint is public. A shared demo key gives access to the entire workspace.
-- The app sends the search queries to Tavily, and the prospect brief plus retrieved excerpts to OpenAI. Retrieved text and user fields are untrusted data. Provider endpoints are fixed. The server does not fetch user-supplied website URLs directly.
+- The app sends the search queries to Tavily, and the prospect brief plus selected excerpts to the configured LLM provider. Retrieved text and user fields are untrusted data. Provider endpoints are fixed. The server does not fetch user-supplied website URLs directly.
 - Edits and approvals compare the expected draft revision in an atomic database update. A stale write returns HTTP 409.
 
 ## API
@@ -94,13 +97,15 @@ TEST_MONGODB_URI=mongodb://127.0.0.1:27017 npm test
 
 The first command runs the policy and provider-contract tests. The second also starts an HTTP test server and exercises the workflow against a real MongoDB instance. The suite creates a uniquely named test database and drops it on teardown. The test database user needs permission to create and remove that database. Fixtures and the mocked provider transport live under `tests/`. Production always uses the real provider endpoints.
 
-Verification during implementation included 21 passing tests with MongoDB, a production Vite build, and a browser exercise covering intake, polling, evidence display, editing, approval and clipboard copying using test-only provider responses. A clean install and production build passed on Node 24.16.0. A separate server boot check verified readiness, the three frontend entry points, compiled assets, idempotent creation and an explicit missing-key failure. The Render blueprint passed validation against Render’s published JSON schema. Provider credentials and an Atlas/Render environment were unavailable. Authenticated live provider responses, hosted connectivity and deployed behaviour remain unverified.
+The Phase 2 suite passed 32 tests with a real MongoDB server and deterministic provider fixtures. Production verification used actual Tavily and Groq calls. The report includes every live attempt, original drafts, audit findings and the browser review results. [Live integration report](LIVE_INTEGRATION_REPORT.md)
+
+Both model calls use strict Chat Completions structured outputs. Groq GPT-OSS uses low reasoning effort. Extraction has a 2,300 completion-token cap and composition has a 550-token cap. Only final answer content enters validation. Per-call token usage and returned model IDs are recorded when supplied. Relevance numbers are business heuristics and carry no probabilistic confidence interpretation.
 
 ## Deploy to Render
 
 1. Push this repository to a supported Git host. In Render create a Blueprint from its `render.yaml`, which defines one Node web service on the free plan.
 2. Create an Atlas database user with access to the application database. Set `MONGODB_URI` to the Atlas connection string, including the database name. Allow the Render service’s outbound IP ranges in Atlas Network Access. For the hosting provider’s network setup, see [Render’s Atlas instructions](https://render.com/docs/connect-to-mongodb-atlas).
-3. Enter `TAVILY_API_KEY`, `OPENAI_API_KEY` and `DEMO_ACCESS_KEY` as private Render environment variables. The blueprint selects Node 24 and the default model.
+3. Enter `TAVILY_API_KEY`, `GROQ_API_KEY` and `DEMO_ACCESS_KEY` as private Render environment variables. The blueprint selects Node 24 and Groq and `openai/gpt-oss-120b`.
 4. Deploy. The build command is `npm ci --include=dev && npm run build`. The start command is `npm start`. Express serves the frontend, API and deep links on the same origin. Check `/api/health`, then unlock the workspace and submit a real prospect to verify provider access.
 5. For acceptance, compare the selected fact to its linked passage, inspect the component scores and verify the approval revision. A well-explained stop is a valid research result.
 
@@ -110,4 +115,4 @@ For a manually configured service, use the same environment variables, commands 
 
 The service is designed for one shared demo workspace and one server instance. The in-process queue and IP limits suit a case study. Interrupted runs require a new submission. Search coverage depends on publicly indexed passages, and strict company/name checks may reject valid aliases. A domain credibility score is a transparent heuristic. A matching quote proves that the passage was retrieved, while its interpretation and the generated email still need human review.
 
-Integration references: [Tavily Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search) · [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat).
+Integration references include [Groq structured outputs](https://console.groq.com/docs/structured-outputs), [Tavily Search API](https://docs.tavily.com/documentation/api-reference/endpoint/search) · [OpenAI structured outputs](https://developers.openai.com/api/docs/guides/structured-outputs?api-mode=chat).
