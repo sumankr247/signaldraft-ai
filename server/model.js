@@ -48,6 +48,7 @@ const run = new Schema(
     errors: [embed({ stage: String, code: String, message: String, at: Date })],
     extraction: { type: Schema.Types.Mixed, select: false },
     metadata: embed({
+      provider: String, retrievedCount: Number, uniqueCount: Number,
       model: String,
       policyVersion: String,
       extractedCount: Number,
@@ -57,6 +58,7 @@ const run = new Schema(
           stage: String,
           attempts: Number,
           durationMs: Number,
+          model: String, httpStatus: Number, inputTokens: Number, outputTokens: Number, totalTokens: Number,
           requestId: String,
           outcome: String,
         }),

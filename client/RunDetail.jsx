@@ -150,6 +150,7 @@ function Evidence({ run }) {
         </div>
         {signal ? (
           <>
+            <p>Highest eligible score among {run.signals.length} candidate{run.signals.length === 1 ? '' : 's'}. Identity and evidence checks passed.</p>
             <h3>Observed fact</h3>
             {signal.fact !== signal.quote && <p>{signal.fact}</p>}
             <blockquote>{signal.quote}</blockquote>
@@ -164,12 +165,12 @@ function Evidence({ run }) {
             <p>{signal.opportunity}</p>
             <details>
               <summary>
-                Score breakdown
+                Weighted score breakdown
                 <ChevronDown size={16} />
               </summary>
               {Object.entries(signal.components).map(([k, v]) => (
                 <div className="weight" key={k}>
-                  <span>{k}</span>
+                  <span>{k} · {{product:35,role:25,credibility:25,recency:15}[k]}%</span>
                   <b>{v}/100</b>
                 </div>
               ))}
@@ -366,14 +367,14 @@ export default function RunDetail({ id, unlocked, unlock }) {
                 Execution details
                 <ChevronDown size={16} />
               </summary>
-              <small>Model · {run.metadata.model}</small>
+              <small>Model · {run.metadata.provider || 'openai'} / {run.metadata.model}</small>
               <small>Scoring policy · {run.metadata.policyVersion}</small>
               {run.queries.map((q) => (
                 <p key={q}>{q}</p>
               ))}
               {run.metadata.providerCalls.map((c, i) => (
                 <small key={i}>
-                  {c.stage} · {c.provider} · {c.attempts} attempt(s) · {c.outcome}
+                  {c.stage} · {c.provider} · {c.attempts} attempt(s) · {c.outcome}{c.totalTokens != null ? ' · '+c.totalTokens+' tokens' : ''}
                 </small>
               ))}
             </details>
