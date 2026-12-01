@@ -38,7 +38,8 @@ function verifiedRole(prospect, source, ref, role) {
   if (name.split(' ').length < 2 || name.split(' ').some(w => w.length === 1)) return false
   const employer = companyName(prospect.company)
   const official = isCompanySite(source.url, prospect.website)
-  const text = normalize(quote)
+  // A sentence or list delimiter cannot link a title to the next person's name.
+  const text = quote.split(/[.!?;](?=\s|$)/).map(normalize).join(' | ')
   const title = normalize(role)
   if (!employer || !title) return false
   const sameCompany = new RegExp('\\b' + employer + '\\b')
@@ -47,7 +48,7 @@ function verifiedRole(prospect, source, ref, role) {
   const roleExpr = title.split(' and ').length === 2
     ? '(?:' + title + '|' + title.split(' and ').reverse().join(' and ') + ')'
     : title
-  const lead = '(?:(?:cofounder|founder|president|and) )*'
+  const lead = '(?:(?:cofounder|founder|president) (?:and )?)*'
   const forward = new RegExp('\\b' + name + ' (?:is |serves as )?(?:the |our |a )?' + lead + roleExpr + '\\b')
   const reverse = new RegExp('\\b' + roleExpr + ' ' + name + '\\b')
   const direct = forward.exec(text)

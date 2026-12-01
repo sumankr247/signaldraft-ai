@@ -66,3 +66,9 @@ test('former staff sections and cropped compound affiliations cannot establish c
   const guest = { ...staff, title: 'Northstar investors', url: 'https://northstar.example/investors' }
   assert.equal(decide(card + '\nMeet our founders\nRobin Lane', [card], {}, guest).status, 'unconfirmed')
 })
+
+test('a title cannot cross a sentence boundary or be borrowed from a co-panelist', () => {
+  const info = { title: 'CEO' }
+  assert.equal(decide('Northstar CEO. Morgan Reed joined the call.', undefined, info).status, 'unconfirmed')
+  assert.equal(decide('Morgan Reed and CEO Riley Moss', ['Morgan Reed and CEO'], info).status, 'unconfirmed')
+})
