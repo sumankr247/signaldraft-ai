@@ -1,5 +1,9 @@
 # SignalDraft AI interview demo
 
+## Hosted demo
+
+Open the workspace in advance to let the Render free instance start if it has been idle. Wait for the dashboard or check the health endpoint for HTTP 200 and `{"status":"ok"}`. If a refresh is interrupted, the dashboard keeps the last loaded results, explains the interruption, and retries. Use **Retry** for an immediate refresh. Unlock with the workspace key supplied privately by the owner. [Hosted workspace](https://signaldraft-ai.onrender.com) · [Health](https://signaldraft-ai.onrender.com/api/health) · [Render free instance behaviour](https://render.com/docs/free#spinning-down-on-idle)
+
 ## Start locally
 
 Use Node 24 and a running MongoDB. From the repository root run the following. On a new checkout copy .env.example to .env and populate the four required private settings first. Preserve an existing .env.
@@ -14,15 +18,15 @@ Open http://localhost:3000 (or the assigned PORT). Unlock the workspace with DEM
 
 ## Five scenarios
 
-For each row choose **New research run**, copy the five fields into the form, then start research. Follow the live timeline. For a repeatable presentation on this database, open the recorded run directly at `/runs/<id>`. A fresh Atlas database starts empty.
+For each row choose **New research run**, copy the five fields into the form, then start research. Follow the live timeline. For a repeatable presentation on the hosted database, use the saved production run links below after unlocking.
 
 | Scenario | Name · title | Company · website | Product context | Expected behaviour |
 | --- | --- | --- | --- | --- |
-| Primary | Avani Prabhakar · Chief People and AI Enablement Officer | Atlassian · https://www.atlassian.com | AI adoption workshops and skills assessments for enterprise workforce enablement. | A workshop signal can support a people-enablement conversation. Verified draft 6b0db281405fe52a2a88e42c. |
-| Second | Jensen Huang · Chief Executive Officer | NVIDIA · https://www.nvidia.com | Developer training workshops for enterprises adopting open AI models on NVIDIA infrastructure. | A model initiative can support a conversation about enterprise training. Verified draft 6b0db32d65d1ac770069ffac. |
+| Primary | Avani Prabhakar · Chief People and AI Enablement Officer | Atlassian · https://www.atlassian.com | AI adoption workshops and skills assessments for enterprise workforce enablement. | Expect an evidence-backed draft when the search returns an eligible people-enablement signal. The hosted run selected ShipIt at 86/100. [Saved Atlassian run](https://signaldraft-ai.onrender.com/runs/6b0e5877c1f1c9f9a5ae88a1) |
+| Second | Jensen Huang · Chief Executive Officer | NVIDIA · https://www.nvidia.com | Developer training workshops for enterprises adopting open AI models on NVIDIA infrastructure. | Expect a draft if the research establishes a relevant training or open-model initiative. The hosted run selected NVIDIA developer training at 79.2/100. [Saved NVIDIA run](https://signaldraft-ai.onrender.com/runs/6b0e594c2919c93b03dec263) |
 | Sparse | Unlisted Research Contact · Operations Director | Unlisted Verification Workspace · https://example.org | Invoice processing for accounts payable teams. | Synthetic prospect sent through real providers in Phase 2. Stop for missing corroboration. |
 | Ambiguous | J. Rettig · Chief Financial Officer | BILL · https://www.bill.com | Invoice exception routing for accounts payable teams. | Deliberately incomplete name and conflicting title, tested live in Phase 2. Stop before drafting. |
-| Irrelevant | Avani Prabhakar · Chief People and AI Enablement Officer | Atlassian · https://www.atlassian.com | Dairy herd milking equipment maintenance for commercial cattle farms. | Real executive paired with an unrelated offer. Stop when the sources yield no eligible signal. |
+| Irrelevant | Avani Prabhakar · Chief People and AI Enablement Officer | Atlassian · https://www.atlassian.com | Dairy herd milking equipment maintenance for commercial cattle farms. | Expect confirmed identity and a stop when no evidence connects the offer to a qualifying initiative. The hosted run excluded all three candidates. [Saved irrelevance stop](https://signaldraft-ai.onrender.com/runs/6b0e595d2919c93b03dec281) |
 
 Search rankings, index dates and model selections vary. For deterministic edge cases use the test command above. The fixture transport exists only under tests. Use the primary example first. NVIDIA has a concrete product connection, though the CEO is a less precise buyer for a training offer.
 
@@ -31,10 +35,10 @@ Search rankings, index dates and model selections vary. For deterministic edge c
 | Time | Action and talking point |
 | --- | --- |
 | 0:00–0:40 | Unlock the dashboard. “Each number comes from saved runs. A stop is a research outcome worth inspecting.” Open New Research. |
-| 0:40–1:20 | Submit the primary brief. Explain why the title and seller context matter. Watch the recorded stages progress. If quota interrupts the demo, open the saved primary run. |
-| 1:20–2:20 | Open the selected passage, source and identity evidence. “The Teamwork Lab invited people to a workshop. Attendance, impact and purchasing intent would each require additional evidence.” |
+| 0:40–1:20 | Submit the primary brief. Explain why the title and seller context matter. Watch the recorded stages progress. If the fresh search stops or a provider is unavailable, open the saved primary run. |
+| 1:20–2:20 | Open the selected passage, source and identity evidence. “The saved hosted run found that Atlassian runs ShipIt and employees can try AI tools. That record supports a conversation about training. Purchasing intent would require separate evidence.” |
 | 2:20–3:15 | Expand the weighted breakdown and a rejected candidate. “Product contributes up to 35 points, role and source up to 25 each, and recency 15. Identity and evidence can veto even a high score.” |
-| 3:15–4:10 | Read the email alongside the evidence. Edit and save one sentence, approve, then copy. Save another edit to demonstrate that approval belongs to a specific revision. |
+| 3:15–4:10 | Read the email alongside the evidence. Edit and save one sentence, approve, then copy. Save another edit to show that approval belongs to a specific revision. Reapprove if you want to leave the record ready for the next demo. |
 | 4:10–5:00 | Open the irrelevant-product stop and its timeline. Explain the conditional drafting call, single-process architecture and the limits of a shared demo key. |
 
 ## Architecture and operating assumptions
@@ -124,6 +128,6 @@ Selected score 88.5/100. [Supporting passage at original publisher](https://nvid
 3. In Render select New → Blueprint, connect the repository and branch, and review one free Node web service. Set MONGODB_URI, GROQ_API_KEY, TAVILY_API_KEY and a random DEMO_ACCESS_KEY of at least 16 characters in the private prompts. Keep one instance. The Blueprint sets the provider and model. Render assigns PORT.
 4. Copy the service’s outbound IP ranges from the Render dashboard into Atlas Network Access. If the first startup raced this change, redeploy after Atlas applies the allowlist.
 5. The Blueprint builds with `npm ci --include=dev && npm run build` and starts with `npm start`. Open /api/health for database readiness. Without a workspace key /api/stats should return 401. Open /new directly, unlock and submit the primary brief. Refresh its detail URL and verify that the saved run is visible.
-6. Verify the paid-resource estimate before provisioning anything. This phase exercised production configuration locally. Cloud deployment and cloud network access remain unverified.
+6. Verify the resource estimate before provisioning anything. The deployment audit records what was verified on the existing hosted service. [Deployment report](DEPLOYMENT_REPORT.md)
 
 [Render Blueprint reference](https://render.com/docs/blueprint-spec) · [Render and Atlas networking](https://render.com/docs/connect-to-mongodb-atlas)
