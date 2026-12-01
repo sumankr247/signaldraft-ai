@@ -8,6 +8,14 @@ import { ResearchRun } from './model.js'
 import { prospectInput, listInput, editInput, approveInput } from './validation.js'
 
 const dist = fileURLToPath(new URL('../dist/', import.meta.url))
+const statusGroups = {
+  active: { $in: ['$status', ['queued', 'running']] },
+  pending: { $and: [{ $eq: ['$status', 'completed'] }, { $eq: ['$reviewStatus', 'pending'] }] },
+  approved: { $and: [{ $eq: ['$status', 'completed'] }, { $eq: ['$reviewStatus', 'approved'] }] },
+  stopped: { $eq: ['$status', 'stopped'] },
+  failed: { $eq: ['$status', 'failed'] },
+  interrupted: { $eq: ['$status', 'interrupted'] },
+}
 const digest = (text) => createHash('sha256').update(text).digest()
 const limit = (windowMs, max) =>
   rateLimit({
@@ -33,6 +41,9 @@ export function createApp(config, workflow) {
   })
   app.get('/api/health', (_req, res) => {
     const ready = mongoose.connection.readyState === 1
+    const revision = process.env.RENDER_GIT_COMMIT || ''
+    res.set('Cache-Control', 'no-store')
+    if (/^[a-f0-9]{40}$/i.test(revision)) res.set('X-SignalDraft-Revision', revision)
     res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable' })
   })
   app.use(
@@ -77,14 +88,14 @@ export function createApp(config, workflow) {
         $group: {
           _id: null,
           total: { $sum: 1 },
-          active: { $sum: { $cond: [{ $in: ['$status', ['queued', 'running']] }, 1, 0] } },
-          pending: { $sum: { $cond: [{ $eq: ['$reviewStatus', 'pending'] }, 1, 0] } },
-          approved: { $sum: { $cond: [{ $eq: ['$reviewStatus', 'approved'] }, 1, 0] } },
+          ...Object.fromEntries(
+            Object.entries(statusGroups).map(([key, condition]) => [key, { $sum: { $cond: [condition, 1, 0] } }]),
+          ),
         },
       },
       { $unset: '_id' },
     ])
-    res.json(row || { total: 0, active: 0, pending: 0, approved: 0 })
+    res.json(row || { total: 0, ...Object.fromEntries(Object.keys(statusGroups).map((key) => [key, 0])) })
   })
   app.param('id', (req, res, next, id) =>
     /^[a-f0-9]{24}$/i.test(id) ? next() : res.status(400).json({ error: 'Invalid research run ID.' }),

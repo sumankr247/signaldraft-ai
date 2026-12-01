@@ -85,7 +85,7 @@ Send `Authorization: Bearer <workspace-key>` on the protected routes and `Conten
 | `GET /api/runs/:id` | Run detail and evidence. Poll while queued or running. |
 | `PATCH /api/runs/:id/draft` | Body with `subject`, `body`, `revision`. Returns the updated run. |
 | `POST /api/runs/:id/approve` | Body with `revision`. Returns the approved run. |
-| `GET /api/stats` | Database-derived `total`, `active`, `pending` and `approved` counts. |
+| `GET /api/stats` | Database-derived counts for total runs, active runs, drafts pending review, approved drafts, insufficient evidence, failures and interruptions. |
 | `GET /api/health` | Public database connection readiness, HTTP 200 or 503. |
 
 ## Tests and verification

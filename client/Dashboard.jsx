@@ -11,6 +11,8 @@ import {
   Layers3,
   LockKeyhole,
   Plus,
+  PauseCircle,
+  AlertCircle,
   Radar,
   SquarePen,
 } from 'lucide-react'
@@ -46,6 +48,8 @@ const tiles = [
   ['active', 'In progress', Activity, 'violet'],
   ['pending', 'Needs review', ClipboardPenLine, 'amber'],
   ['approved', 'Approved', CheckCheck, 'green'],
+  ['stopped', 'Insufficient evidence', PauseCircle, 'amber'],
+  ['disrupted', 'Failed or interrupted', AlertCircle, 'violet'],
 ]
 export default function Dashboard({ unlocked, unlock }) {
   const [page, setPage] = useState(1)
@@ -56,7 +60,7 @@ export default function Dashboard({ unlocked, unlock }) {
         api('/stats', { signal }),
         api('/runs?page=' + page, { signal }),
       ])
-      return { stats, ...list }
+      return { stats: { ...stats, disrupted: stats.failed + stats.interrupted }, ...list }
     },
     [page, unlocked],
     unlocked ? 6000 : 0,
@@ -82,6 +86,9 @@ export default function Dashboard({ unlocked, unlock }) {
             </div>
             <span>{label}</span>
             <strong>{data?.stats[key] ?? '—'}</strong>
+            {key === 'disrupted' && data && (
+              <small>{data.stats.failed} failed · {data.stats.interrupted} interrupted</small>
+            )}
           </div>
         ))}
       </section>

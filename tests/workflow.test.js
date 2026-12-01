@@ -65,6 +65,9 @@ suite(
     }
     test('health, authentication, invalid bodies, unknown run and invalid IDs', async () => {
       assert.equal((await request('/health', 'GET', null, '')).status, 200)
+      assert.deepEqual((await request('/stats')).data, {
+        total: 0, active: 0, pending: 0, approved: 0, stopped: 0, failed: 0, interrupted: 0,
+      })
       assert.equal((await request('/runs', 'GET', null, '')).status, 401)
       assert.equal((await request('/runs', 'POST', { name: 'X' })).status, 400)
       assert.equal((await request('/runs/nope')).status, 400)
@@ -135,6 +138,9 @@ suite(
       assert.equal(stopped.stages[1].status, 'skipped')
       assert.ok(stopped.durationMs >= 0)
       assert.equal((await ResearchRun.findById(live._id)).status, 'running')
+      assert.deepEqual((await request('/stats')).data, {
+        total: 8, active: 1, pending: 1, approved: 0, stopped: 3, failed: 2, interrupted: 1,
+      })
     })
     test('concurrent create retries reuse one persistent run and reject a changed brief', async () => {
       mode = 'empty'

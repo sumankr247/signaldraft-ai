@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   CheckCircle2,
@@ -9,32 +9,28 @@ import {
   PauseCircle,
   XCircle,
 } from 'lucide-react'
+import { requestJson } from './request.js'
 
 export async function api(
   path,
   { body, method = 'GET', requestKey, key = sessionStorage.getItem('workspaceKey'), signal } = {},
 ) {
-  const res = await fetch('/api' + path, {
-    method,
-    signal,
-    headers: {
-      ...(requestKey ? { 'Idempotency-Key': requestKey } : {}),
-      Authorization: 'Bearer ' + (key || ''),
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) {
-    if (res.status === 401 && key === sessionStorage.getItem('workspaceKey'))
+  try {
+    return await requestJson('/api' + path, {
+      method,
+      signal,
+      headers: {
+        ...(requestKey ? { 'Idempotency-Key': requestKey } : {}),
+        Authorization: 'Bearer ' + (key || ''),
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    })
+  } catch (error) {
+    if (error.status === 401 && key === sessionStorage.getItem('workspaceKey'))
       window.dispatchEvent(new Event('sessionExpired'))
-    throw new Error(
-      data.issues?.map((i) => i.field + ' · ' + i.message).join(' / ') ||
-        data.error ||
-        'The server could not complete this request.',
-    )
+    throw error
   }
-  return data
 }
 export function navigate(path) {
   if (location.pathname !== path) history.pushState({}, '', path)
@@ -60,35 +56,53 @@ export function Link({ href, children, ...rest }) {
 export const active = (s) => ['queued', 'running'].includes(s)
 export function useLoad(load, deps, interval) {
   const [result, set] = useState({ data: null, error: '', loading: true })
-  const [version, setVersion] = useState(0)
+  const retry = useRef(null)
   useEffect(() => {
-    let closed = false,
-      timer
+    let closed = false, inFlight = false, timer, failures = 0
     const ctrl = new AbortController()
     set({ data: null, error: '', loading: true })
     async function tick() {
-      let again = true
+      if (inFlight || closed) return
+      clearTimeout(timer)
+      inFlight = true
       try {
         const data = await load(ctrl.signal)
         if (closed) return
+        failures = 0
         set({ data, error: '', loading: false })
-        again = !data?.status || active(data.status)
-      } catch (e) {
+        if (interval && (!data?.status || active(data.status))) timer = setTimeout(tick, interval)
+      } catch (error) {
         if (closed) return
-        set((old) => ({ ...old, loading: false, error: e.message }))
+        const retrying = interval && error.retryable
+        set((old) => ({
+          ...old,
+          loading: false,
+          error: [
+            error.message,
+            old.data && 'Showing the last loaded results.',
+            retrying && 'Retrying automatically.',
+          ].filter(Boolean).join(' '),
+        }))
+        if (retrying) {
+          failures += 1
+          timer = setTimeout(tick, Math.min(30000, interval * 2 ** Math.min(failures, 4)))
+        }
+      } finally {
+        inFlight = false
       }
-      if (interval && again) timer = setTimeout(tick, interval)
     }
+    retry.current = tick
     tick()
     return () => {
       closed = true
       ctrl.abort()
       clearTimeout(timer)
+      retry.current = null
     }
-  }, [...deps, version])
+  }, deps)
   return {
     ...result,
-    reload: () => setVersion((v) => v + 1),
+    reload: () => retry.current?.(),
     replace: (data) => set({ data, loading: false, error: '' }),
   }
 }

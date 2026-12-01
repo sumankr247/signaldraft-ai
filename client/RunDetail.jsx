@@ -208,7 +208,10 @@ function Evidence({ run }) {
           {run.signals.map((s, i) => (
             <details key={i}>
               <summary>
-                <span><small>{s.eligible ? 'Passed the evidence, identity and score checks.' : 'Reasons for exclusion'}</small>{s.fact || 'Unusable evidence passage'}</span>
+                <span>
+                  <small>{s.eligible ? 'Eligible' : 'Excluded'} · {s.score ?? '—'}/100 · {s.sourceId}</small>
+                  {s.fact || 'Unusable evidence passage'}
+                </span>
                 <ChevronDown size={16} />
               </summary>
               <p>
