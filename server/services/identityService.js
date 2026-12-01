@@ -125,17 +125,21 @@ export function reviewIdentity(prospect, sources, proposal) {
   for (const source of sources) {
     if (!isCompanySite(source.url, prospect.website)) continue
     const lines = source.content.split('\n')
-    for (let i = 0; i < lines.length - 1; i++) {
-      if (normalize(lines[i]) !== plain(prospect.name)) continue
-      let next = i + 1
-      while (next < lines.length && !lines[next].trim()) next++
-      if (next >= lines.length) continue
-      const quote = lines.slice(i, next + 1).join('\n').trim()
+    for (let i = 0; i < lines.length; i++) {
+      let quote = lines[i].trim()
+      if (normalize(quote) === plain(prospect.name)) {
+        let next = i + 1
+        while (next < lines.length && !lines[next].trim()) next++
+        if (next >= lines.length) continue
+        quote = lines.slice(i, next + 1).join('\n').trim()
+      } else if (!/^#{1,6}\s/.test(quote) || !normalize(quote).startsWith(plain(prospect.name) + ' ')) {
+        continue
+      }
       if (quote.length > 450) continue
       const ref = { sourceId: source.id, quote }
       if (verifiedRole(prospect, source, ref, prospect.title)) {
         return { status: 'confirmed', evidence: ref, references: [ref],
-          explanation: 'The official employer page lists the full name directly above the matching current role in the same directory entry.' }
+          explanation: 'The official employer page lists the full name and matching current role in the same directory entry.' }
       }
     }
   }

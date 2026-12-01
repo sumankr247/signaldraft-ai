@@ -2,7 +2,7 @@ import { z } from 'zod'
 import { isCompanySite } from '../validation.js'
 import { structured } from './providers.js'
 
-import { assessIdentity } from './identityService.js'
+import { reviewIdentity } from './identityService.js'
 
 const reference = z.strictObject({ sourceId: z.string(), quote: z.string() })
 const identity = z.strictObject({
@@ -97,7 +97,7 @@ function hasQuote(source, quote) {
 
 export function verify(prospect, sources, extracted) {
   const byId = new Map(sources.map((s) => [s.id, s]))
-  const identity = assessIdentity(prospect, sources, extracted.identity)
+  const identity = reviewIdentity(prospect, sources, { ...extracted.identity, references: [extracted.identity.evidence] })
   const signals = extracted.signals.map((candidate) => {
     const source = byId.get(candidate.sourceId),
       reasons = [...(candidate.reasons || [])]

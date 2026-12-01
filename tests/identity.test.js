@@ -119,3 +119,12 @@ test('product-only search results recover a separate, verifiable staff page with
   assert.equal(paths.filter(url=>url.endsWith('/extract')).length,2)
   assert.equal(result.sources.find(s=>s.id===decision.evidence.sourceId).url, person.website + '/management')
 })
+
+test('a single official management heading establishes an officer despite a model citation miss', async () => {
+  const {reviewIdentity} = await import('../server/services/identityService.js')
+  const quote = '## Morgan Reed, Founder, President and CEO'
+  const decision = reviewIdentity({...person, title:'Chief Executive Officer'}, [{...staff, content:quote}],
+    {status:'unconfirmed',references:[]})
+  assert.equal(decision.status,'confirmed')
+  assert.equal(decision.evidence.quote,quote)
+})
