@@ -72,3 +72,13 @@ test('a title cannot cross a sentence boundary or be borrowed from a co-panelist
   assert.equal(decide('Northstar CEO. Morgan Reed joined the call.', undefined, info).status, 'unconfirmed')
   assert.equal(decide('Morgan Reed and CEO Riley Moss', ['Morgan Reed and CEO'], info).status, 'unconfirmed')
 })
+
+test('an omitted or malformed model citation cannot hide an exact official staff card', async () => {
+  const { reviewIdentity } = await import('../server/services/identityService.js')
+  const quote = '[Morgan Reed](https://profiles.example/morgan)\n\nCo-Founder & CEO'
+  const source = { ...staff, content: 'Meet our founders\n' + quote }
+  const missing = { status: 'unconfirmed', explanation: 'Missing citation', references: [] }
+  assert.equal(reviewIdentity(person, [source], missing).evidence.quote, quote)
+  assert.equal(reviewIdentity(person, [source], { ...missing, status: 'ambiguous' }).status, 'ambiguous')
+  assert.equal(reviewIdentity(person, [{...source, content: 'Morgan Reed\nRobin Lane\nCo-Founder & CEO'}], missing).status, 'unconfirmed')
+})

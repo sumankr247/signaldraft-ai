@@ -117,6 +117,31 @@ export function assessIdentity(prospect, sources, proposal, references = [propos
       : 'The cited source explicitly connects the named person, current role and employer.' }
 }
 
+// Recover exact, adjacent pairs from an official directory. Never search past
+// the next nonblank line for a compatible title or override a conflict.
+export function reviewIdentity(prospect, sources, proposal) {
+  const proposed = assessIdentity(prospect, sources, proposal, proposal.references)
+  if (proposed.status === 'ambiguous') return proposed
+  for (const source of sources) {
+    if (!isCompanySite(source.url, prospect.website)) continue
+    const lines = source.content.split('\n')
+    for (let i = 0; i < lines.length - 1; i++) {
+      if (normalize(lines[i]) !== plain(prospect.name)) continue
+      let next = i + 1
+      while (next < lines.length && !lines[next].trim()) next++
+      if (next >= lines.length) continue
+      const quote = lines.slice(i, next + 1).join('\n').trim()
+      if (quote.length > 450) continue
+      const ref = { sourceId: source.id, quote }
+      if (verifiedRole(prospect, source, ref, prospect.title)) {
+        return { status: 'confirmed', evidence: ref, references: [ref],
+          explanation: 'The official employer page lists the full name directly above the matching current role in the same directory entry.' }
+      }
+    }
+  }
+  return proposed
+}
+
 const reference = z.strictObject({ sourceId: z.string(), quote: z.string() })
 const resolution = z.strictObject({
   status: z.enum(['confirmed', 'unconfirmed', 'ambiguous']),
@@ -132,5 +157,5 @@ export async function resolveIdentity(prospect, sources, ctx) {
     data: { name: prospect.name, role: prospect.title, employer: prospect.company, domain: prospect.website,
       sources: sources.map(({ id, url, title, content }) => ({ id, url, title, content })) },
   })
-  return assessIdentity(prospect, sources, result, result.references)
+  return reviewIdentity(prospect, sources, result)
 }
