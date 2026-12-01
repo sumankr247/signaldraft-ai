@@ -82,3 +82,40 @@ test('an omitted or malformed model citation cannot hide an exact official staff
   assert.equal(reviewIdentity(person, [source], { ...missing, status: 'ambiguous' }).status, 'ambiguous')
   assert.equal(reviewIdentity(person, [{...source, content: 'Morgan Reed\nRobin Lane\nCo-Founder & CEO'}], missing).status, 'unconfirmed')
 })
+
+test('directory navigation uses published same-domain links and a two-page budget', async () => {
+  const { directoryLinks } = await import('../server/services/researchService.js')
+  const body = '[About](/about)[Investors![Arrow](/icon.svg)](/backers)[Our Team](/people)' +
+    '[Founders](https://northstar.example.other.example/founders)[Leadership](javascript:alert)'
+  assert.deepEqual(directoryLinks(body, person.website + '/', person.website),
+    [person.website + '/people', person.website + '/about'])
+  assert.deepEqual(directoryLinks('[Investors![Arrow](/icon.svg)](/backers)', person.website, person.website),
+    [person.website + '/backers'])
+})
+
+test('product-only search results recover a separate, verifiable staff page without a second search', async () => {
+  const { research } = await import('../server/services/researchService.js')
+  const { reviewIdentity } = await import('../server/services/identityService.js')
+  const employer = { ...person, website: 'https://www.northstar.example' }
+  const calls = []
+  const paths = []
+  const fetcher = async (url, init) => {
+    const request = JSON.parse(init.body)
+    paths.push(url)
+    if (url.endsWith('/search')) return Response.json({ results: [{
+      title: 'News', url: person.website + '/news', content: 'Company announcements.',
+    }] })
+    const root = request.urls.includes(employer.website + '/')
+    if (!root) assert.deepEqual(request.urls, [employer.website + '/management', person.website + '/management'])
+    return Response.json({ results: request.urls.map(url => ({
+      url, raw_content: root ? '[Leadership](/management)' : url.startsWith(employer.website)
+        ? 'Navigation only' : 'Meet our founders\n\nMorgan Reed\n\nCo-Founder & CEO',
+    })) })
+  }
+  const result = await research([identityQuery(employer)], employer, {calls, fetcher, config:{TAVILY_API_KEY:'fixture'}}, true)
+  const decision = reviewIdentity(employer, result.sources, {status:'unconfirmed',references:[]})
+  assert.equal(decision.status,'confirmed')
+  assert.equal(paths.filter(url=>url.endsWith('/search')).length,1)
+  assert.equal(paths.filter(url=>url.endsWith('/extract')).length,2)
+  assert.equal(result.sources.find(s=>s.id===decision.evidence.sourceId).url, person.website + '/management')
+})

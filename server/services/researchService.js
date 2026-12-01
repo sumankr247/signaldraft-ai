@@ -159,6 +159,77 @@ export function selectSources(sources, prospect, queries) {
 export function identityQuery(prospect) {
   return 'site:' + hostOf(prospect.website) + ' "' + prospect.name + '" ' + prospect.title + ' leadership founders management'
 }
+const extractedPages = z.object({
+  results: z.array(z.object({ url: z.string(), raw_content: z.string() })).max(2),
+})
+
+// Follow only directory links actually published by the supplied employer.
+// Strip nested image labels before reading Markdown navigation links.
+export function directoryLinks(content, base, website) {
+  const links = new Map()
+  const text = content.replace(/!\[[^\]\n]*\]\([^)\n]*\)/g, '')
+  for (const match of text.matchAll(/\[([^\]\n]+)\]\(([^)\s]+)\)/g)) {
+    let url
+    try { url = new URL(match[2], base) } catch { continue }
+    if (!publicUrl(url.href) || !isCompanySite(url.href, website) || url.search) continue
+    url.hash = ''
+    const label = match[1].toLowerCase().trim()
+    const labels = /^(?:(?:meet|about) (?:our|the) )?(?:our )?(?:team|founders|leadership|management|executives|board of directors)$/
+    const priority = labels.test(label) ? 0 : /^(?:investors?|investor relations|about us|about)$/.test(label) ? 1 : 2
+    if (priority < 2 && url.href !== base) links.set(url.href, priority)
+  }
+  return [...links].sort((a, b) => a[1] - b[1]).slice(0, 2).map(([url]) => url)
+}
+
+async function readOfficialPages(urls, prospect, ctx) {
+  const data = await requestJson({
+    provider: 'Tavily', url: 'https://api.tavily.com/extract', key: ctx.config.TAVILY_API_KEY,
+    stage: 'verify', calls: ctx.calls, fetcher: ctx.fetcher,
+    payload: { urls, format: 'markdown', extract_depth: 'basic', timeout: 12 },
+  })
+  const parsed = extractedPages.safeParse(data)
+  if (!parsed.success) throw new ServiceError('invalid_response', 'Tavily returned an unexpected page extraction.')
+  return parsed.data.results.filter(page => publicUrl(page.url) && isCompanySite(page.url, prospect.website))
+}
+
+function hasIdentityWindow(text, prospect) {
+  const at = identityAnchor(text, prospect)
+  return at >= 0 && hasRole(text.slice(Math.max(0, at - 60), at + prospect.name.length + 180), prospect.title)
+}
+
+async function identityPages(results, prospect, ctx) {
+  const official = results.filter(item => publicUrl(item.url) && isCompanySite(item.url, prospect.website))
+  if (!official.some(item => hasIdentityWindow(item.raw_content || item.content, prospect))) {
+    // Search rankings can return only product articles. Read the home page and
+    // at most two linked directories, once, without another search or crawl.
+    const [home] = await readOfficialPages([new URL('/', prospect.website).href], prospect, ctx)
+    if (home) {
+      const pages = [home]
+      const links = directoryLinks(home.raw_content, home.url, prospect.website)
+      if (!hasIdentityWindow(home.raw_content, prospect) && links.length) {
+        // Extractors can index the www and apex representations differently.
+        // Use the spare batch slot only for the same path on the employer's apex.
+        const first = new URL(links[0])
+        if (links.length === 1 && first.hostname.startsWith('www.') &&
+            hostOf(first.href) === hostOf(prospect.website)) {
+          first.hostname = hostOf(first.href)
+          links.push(first.href)
+        }
+        pages.push(...await readOfficialPages(links, prospect, ctx))
+      }
+      for (const page of pages) {
+        if (hasIdentityWindow(page.raw_content, prospect))
+          official.unshift({ url: page.url, title: page.url, content: page.raw_content })
+      }
+    }
+  }
+  return official.map(item => {
+    const raw = item.raw_content || item.content
+    const body = hasIdentityWindow(raw, prospect) ? raw : item.content
+    return { ...item, content: body }
+  })
+}
+
 export async function research(queries, prospect, ctx, identityOnly = false) {
   const searches = await Promise.allSettled(
     queries.map(async (query) => {
@@ -183,13 +254,7 @@ export async function research(queries, prospect, ctx, identityOnly = false) {
       if (!result.success)
         throw new ServiceError('invalid_response', 'Tavily returned an unexpected search result.')
       if (!identityOnly) return result.data.results
-      return result.data.results.filter(item => publicUrl(item.url) && isCompanySite(item.url, prospect.website)).map(item => {
-        const body = item.raw_content || item.content
-        const at = identityAnchor(body, prospect)
-        if (at < 0) return item
-        const start = Math.max(0, at - 500)
-        return { ...item, content: body.slice(start, start + 3500) }
-      })
+      return identityPages(result.data.results, prospect, ctx)
     }),
   )
   const failure = searches.find((item) => item.status === 'rejected')
