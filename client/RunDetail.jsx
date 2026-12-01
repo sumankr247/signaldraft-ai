@@ -369,14 +369,23 @@ export default function RunDetail({ id, unlocked, unlock }) {
             <p>{run.prospect.product}</p>
             {run.identity && (
               <>
-                <h3>Identity · {run.identity.status}</h3>
+                <h3>Identity · {{
+                  confirmed: 'Confirmed',
+                  ambiguous: 'Conflicting or ambiguous evidence',
+                  unconfirmed: 'Insufficient identity evidence',
+                }[run.identity.status] || run.identity.status}</h3>
                 <p>{run.identity.explanation}</p>
-                {run.identity.evidence && (
-                  <>
-                    <blockquote>{run.identity.evidence.quote}</blockquote>
-                    <small>{run.identity.evidence.sourceId}</small>
-                  </>
-                )}
+                {(run.identity.references?.length ? run.identity.references : [run.identity.evidence]).filter(Boolean).map((ref) => {
+                  const source = [...(run.identitySources || []), ...run.sources].find(s => s.id === ref.sourceId)
+                  return (
+                    <div key={ref.sourceId + ref.quote}>
+                      <blockquote>{ref.quote}</blockquote>
+                      {source && <a className="source-link" href={source.url} target="_blank" rel="noreferrer">
+                        {ref.sourceId} · {source.title || new URL(source.url).hostname}<ExternalLink size={14} />
+                      </a>}
+                    </div>
+                  )
+                })}
               </>
             )}
             <details>

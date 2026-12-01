@@ -174,6 +174,17 @@ suite(
         config.TAVILY_API_KEY = saved
       }
     })
+    test('one official identity fallback preserves the original business source and score', async () => {
+      const r = await run('identityFallback')
+      assert.equal(r.status, 'completed', r.reason)
+      assert.equal(r.queries.length, 5)
+      assert.deepEqual(requests.filter(c => c.payload.include_raw_content).map(c => c.payload.include_domains), [['fixture.example']])
+      assert.equal(r.identity.references.length, 1)
+      assert.ok(r.identitySources[0].content.includes(r.identity.evidence.quote))
+      assert.ok(r.sources[0].content.includes(r.selectedSignal.quote))
+      assert.equal(r.identitySources[0].id, r.sources[0].id)
+      assert.equal(r.metadata.providerCalls.filter(c => c.stage === 'verify').length, 2)
+    })
     test('create endpoint enforces the per-IP research request budget', async () => {
       let status
       for (let i = 0; i < 11; i++) {

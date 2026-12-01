@@ -40,6 +40,13 @@ export function fixtureFetch(mode, requests) {
     requests.push({ url, payload })
     if (url === 'https://api.tavily.com/search') {
       if (mode === 'denied') return new Response(null, { status: 401 })
+      if (mode === 'identityFallback' && payload.include_raw_content) {
+        return Response.json({ results: [{
+          ...result,
+          title: 'Fixture Works leadership',
+          raw_content: 'Meet our team\n\nAlex Vale\n\nFinance Director at Fixture Works.',
+        }] })
+      }
       return Response.json({ results: mode === 'empty' ? [] : [result] })
     }
     if (url !== 'https://api.openai.com/v1/chat/completions')
@@ -54,7 +61,7 @@ export function fixtureFetch(mode, requests) {
         identity: {
           ...identity,
           status: mode === 'ambiguous' ? 'ambiguous' : 'confirmed',
-          evidence: { sourceId, quote: identityQuote },
+          evidence: { sourceId, quote: mode === 'identityFallback' ? 'Finance Director at Fixture Works.' : identityQuote },
         },
         signals: [
           {
@@ -67,6 +74,12 @@ export function fixtureFetch(mode, requests) {
             publicationDate: published,
           },
         ],
+      }
+    } else if (format.name === 'identity_review') {
+      const { sources } = JSON.parse(payload.messages[1].content)
+      generated = {
+        status: 'confirmed', explanation: 'Employer directory entry.',
+        references: [{ sourceId: sources[0].id, quote: 'Alex Vale\n\nFinance Director at Fixture Works.' }],
       }
     } else
       generated =

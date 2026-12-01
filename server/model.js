@@ -34,7 +34,8 @@ const run = new Schema(
         queries: [String],
       }),
     ],
-    identity: embed({ status: String, explanation: String, evidence: reference }),
+    identitySources: [embed({ id: String, url: String, title: String, content: String })],
+    identity: embed({ status: String, explanation: String, evidence: reference, references: [reference] }),
     signals: [signal],
     selectedSignal: signal,
     draft: embed({

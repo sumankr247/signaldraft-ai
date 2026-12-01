@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { ResearchRun, stageNames, activeStatuses } from '../model.js'
-import { makeQueries, research } from './researchService.js'
+import { makeQueries, research, identityQuery } from './researchService.js'
 import { extractSignals, verify } from './signalService.js'
 import { rankSignals } from './scoringService.js'
 import { generateDraft } from './outreachService.js'
 import { ServiceError } from './providers.js'
+
+import { resolveIdentity } from './identityService.js'
 
 const leaseMs = 90000
 export async function interruptRuns(filter) {
@@ -116,7 +118,26 @@ export function createWorkflow(config, { fetcher = fetch } = {}) {
         }),
       )
       const verified = await stage(
-        () => verify(prospect, sources, extracted),
+        async () => {
+          const result = verify(prospect, sources, extracted)
+          if (result.identity.status === 'confirmed') return result
+          const query = identityQuery(prospect)
+          await persist({ identity: result.identity, queries: [...queries, query] })
+          const fallback = await research([query], prospect, ctx, true)
+          const identitySources = fallback.sources.slice(0, 3)
+          await persist({ identitySources })
+          // Keep the original signal windows intact, including on repeat URLs.
+          const reviewSources = [...identitySources, ...sources.filter(
+            source => !identitySources.some(extra => extra.id === source.id),
+          )].slice(0, 7)
+          // A corroborated identity conflict remains a veto. A model-reported
+          // ambiguity with no literal evidence can be reassessed with new sources.
+          const unresolvedConflict = result.identity.status === 'ambiguous' && result.identity.evidence
+          if (!unresolvedConflict && reviewSources.length) {
+            result.identity = await resolveIdentity(prospect, reviewSources, ctx)
+          }
+          return result
+        },
         (value) => value,
       )
       const ranked = await stage(

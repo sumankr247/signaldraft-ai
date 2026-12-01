@@ -7,7 +7,7 @@ export function makeQueries({ name, title, company, website, product }) {
   const host = hostOf(website)
   return [
     '"' + name + '" "' + company + '" ' + title,
-    'site:' + host + ' "' + name + '" leadership team',
+    'site:' + host + ' "' + name + '" ' + title + ' leadership',
     'site:' + host + ' (announced OR launched OR hiring) ' + product.split(/\s+/).slice(0, 10).join(' '),
     '"' +
       company +
@@ -24,6 +24,7 @@ const searchResult = z.object({
         url: z.string(),
         title: z.string(),
         content: z.string(),
+        raw_content: z.string().nullish(),
         published_date: z.string().nullish(),
       }),
     )
@@ -45,7 +46,18 @@ export function normalizedDay(raw) {
   if (statedDay && /GMT$/.test(raw) && Number(day.slice(-2)) !== Number(statedDay)) return null
   return day
 }
-export function deduplicate(groups, queries) {
+// Preserve the best name/role occurrence before either excerpt budget is applied.
+function identityAnchor(content, prospect) {
+  if (!prospect) return -1
+  const target = prospect.name.toLowerCase()
+  const lower = content.toLowerCase()
+  const first = lower.indexOf(target)
+  for (let at = first; at >= 0; at = lower.indexOf(target, at + target.length)) {
+    if (hasRole(content.slice(Math.max(0, at - 60), at + target.length + 135), prospect.title)) return at
+  }
+  return first
+}
+export function deduplicate(groups, queries, prospect) {
   const sources = new Map()
   for (const [i, results] of groups.entries()) {
     for (const item of results) {
@@ -57,7 +69,12 @@ export function deduplicate(groups, queries) {
       url.searchParams.sort()
       const canonical = url.href.replace(/\/$/, '')
       const prior = sources.get(canonical)
+      const content = item.content.trim()
+      const at = identityAnchor(content, prospect)
+      const start = Math.max(0, Math.min(at - 400, content.length - 3500))
+      const excerpt = content.slice(start, start + 3500)
       if (prior) {
+        if (at >= 0 && identityAnchor(prior.content, prospect) < 0) prior.content = excerpt
         prior.publicationDate ??= normalizedDay(item.published_date)
         if (!prior.queries.includes(queries[i])) prior.queries.push(queries[i])
         continue
@@ -66,7 +83,7 @@ export function deduplicate(groups, queries) {
         id: 'S-' + createHash('sha256').update(canonical).digest('hex').slice(0, 12),
         url: item.url,
         title: item.title.slice(0, 300),
-        content: item.content.trim().slice(0, 3500),
+        content: excerpt,
         publicationDate: normalizedDay(item.published_date),
         queries: [queries[i]],
       })
@@ -79,7 +96,7 @@ export function selectSources(sources, prospect, queries) {
   const terms = [...new Set(prospect.product.toLowerCase().match(/[a-z]{4,}/g) || [])]
   const pool = sources.map((source) => {
     const content = source.content.toLowerCase()
-    const person = content.indexOf(prospect.name.toLowerCase())
+    const person = identityAnchor(source.content, prospect)
     const matches = terms.filter((term) => content.includes(term))
     const official = isCompanySite(source.url, prospect.website)
     const roleMention =
@@ -139,20 +156,25 @@ export function selectSources(sources, prospect, queries) {
     return { ...source, content: source.content.slice(start, start + 1150) }
   })
 }
-export async function research(queries, prospect, ctx) {
+export function identityQuery(prospect) {
+  return 'site:' + hostOf(prospect.website) + ' "' + prospect.name + '" ' + prospect.title + ' leadership founders management'
+}
+export async function research(queries, prospect, ctx, identityOnly = false) {
   const searches = await Promise.allSettled(
     queries.map(async (query) => {
       const data = await requestJson({
         provider: 'Tavily',
         url: 'https://api.tavily.com/search',
         key: ctx.config.TAVILY_API_KEY,
-        stage: 'search',
+        stage: identityOnly ? 'verify' : 'search',
         calls: ctx.calls,
         fetcher: ctx.fetcher,
         payload: {
           query,
           max_results: 4,
-          search_depth: 'basic',
+          search_depth: identityOnly ? 'advanced' : 'basic',
+          ...(query.startsWith('site:') ? { include_domains: [hostOf(prospect.website)] } : {}),
+          ...(identityOnly ? { include_raw_content: true } : {}),
           include_published_date: true,
           include_answer: false,
         },
@@ -160,13 +182,20 @@ export async function research(queries, prospect, ctx) {
       const result = searchResult.safeParse(data)
       if (!result.success)
         throw new ServiceError('invalid_response', 'Tavily returned an unexpected search result.')
-      return result.data.results
+      if (!identityOnly) return result.data.results
+      return result.data.results.filter(item => publicUrl(item.url) && isCompanySite(item.url, prospect.website)).map(item => {
+        const body = item.raw_content || item.content
+        const at = identityAnchor(body, prospect)
+        if (at < 0) return item
+        const start = Math.max(0, at - 500)
+        return { ...item, content: body.slice(start, start + 3500) }
+      })
     }),
   )
   const failure = searches.find((item) => item.status === 'rejected')
   if (failure) throw failure.reason
   const groups = searches.map((item) => item.value)
-  const unique = deduplicate(groups, queries)
+  const unique = deduplicate(groups, queries, prospect)
   return {
     sources: selectSources(unique, prospect, queries),
     uniqueCount: unique.length,
