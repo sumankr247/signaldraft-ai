@@ -386,6 +386,19 @@ export default function RunDetail({ id, unlocked, unlock }) {
                     </div>
                   )
                 })}
+                {run.identitySources?.length > 0 && (
+                  <details>
+                    <summary>Employer-domain search excerpts <ChevronDown size={16} /></summary>
+                    {run.identitySources.map(source => (
+                      <div key={source.id}>
+                        <a className="source-link" href={source.url} target="_blank" rel="noreferrer">
+                          {source.title || source.url}<ExternalLink size={14} />
+                        </a>
+                        <blockquote className="identity-excerpt">{source.content}</blockquote>
+                      </div>
+                    ))}
+                  </details>
+                )}
               </>
             )}
             <details>

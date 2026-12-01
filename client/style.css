@@ -1093,3 +1093,8 @@ details[open] > summary svg {
     transition: none !important;
   }
 }
+
+.identity-excerpt {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
